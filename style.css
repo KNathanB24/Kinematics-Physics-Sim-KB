@@ -12,7 +12,6 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
-/* soft vignette overlay */
 body::before {
     content: "";
     position: fixed;
