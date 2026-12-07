@@ -53,10 +53,9 @@ let h = 0;
 let mass = 1.0;
 
 // Air resistance parameters
-let Cd = 0.0;             // Drag coefficient
+let Cd = 0.0;             // Dimensionless drag coefficient
 const rho = 1.225;        // Air density (kg/m^3)
 const area = 0.01;        // Cross-sectional area (m^2)
-let flightTime = 0;
 
 let t = 0;
 let running = false;
@@ -69,17 +68,16 @@ let vx;
 let vy;
 let theta;
 
-// Current velocity components
 let currentVx;
 let currentVy;
+
+let flightTime = 0;
 
 let maxX = 0;
 let maxY = 0;
 let scale = 1;
 
 let timeScale = 0.4;
-
-// Numerical integration time step
 const dt = 0.05 * timeScale;
 
 let initialTotalEnergy = 1;
@@ -99,9 +97,10 @@ function setupPhysics() {
     initialTotalEnergy =
         0.5 * mass * (vx * vx + vy * vy) +
         mass * g * h;
-        // Exact flight time for zero-drag projectile motion
-        flightTime =
-            (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+
+    // Exact flight time for zero-drag projectile motion
+    flightTime =
+        (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
 }
 
 // ---------------- RESET ----------------
@@ -133,26 +132,21 @@ function reset() {
 }
 
 // ---------------- LOOP ----------------
-
 function step() {
     if (!running) return;
-
-    // Time step
-    let dt = 0.05 * timeScale;
 
     let x;
     let y;
 
     // ==================================================
     // CASE 1: NO AIR RESISTANCE
-    // Use exact analytical equations
+    // Analytical projectile equations
     // ==================================================
 
     if (Cd === 0) {
 
         let nextT = t + dt;
 
-        // Check whether the projectile reaches the ground
         if (nextT >= flightTime) {
             t = flightTime;
 
@@ -166,8 +160,8 @@ function step() {
 
             finalRange = x;
 
-            // Exact maximum height
-            maxHeight = h + (vy * vy) / (2 * g);
+            maxHeight =
+                h + (vy * vy) / (2 * g);
 
             maxX = Math.max(maxX, x);
             maxY = Math.max(maxY, maxHeight);
@@ -177,17 +171,16 @@ function step() {
         } else {
             t = nextT;
 
-            // Analytical position equations
+            // Analytical position
             x = vx * t;
             y = h + vy * t - 0.5 * g * t * t;
 
-            // Analytical velocity equations
+            // Analytical velocity
             currentVx = vx;
             currentVy = vy - g * t;
 
             maxX = Math.max(maxX, x);
             maxY = Math.max(maxY, y);
-
             maxHeight = Math.max(maxHeight, y);
 
             points.push({ x, y });
@@ -197,7 +190,7 @@ function step() {
 
     // ==================================================
     // CASE 2: AIR RESISTANCE PRESENT
-    // Use Euler-Cromer numerical integration
+    // Euler-Cromer numerical integration
     // ==================================================
 
     else {
@@ -219,22 +212,21 @@ function step() {
         let dragFactor =
             (0.5 * rho * Cd * area) / mass;
 
-        // Acceleration from drag and gravity
+        // Acceleration components
         let ax = -dragFactor * speed * currentVx;
-
         let ay = -g - dragFactor * speed * currentVy;
 
         // Euler-Cromer: update velocity first
         currentVx += ax * dt;
         currentVy += ay * dt;
 
-        // Then update position
+        // Update position using new velocity
         x = previousX + currentVx * dt;
         y = previousY + currentVy * dt;
 
         t += dt;
 
-        // Check whether projectile hits the ground
+        // Check whether projectile reaches the ground
         if (y <= 0 && t > 0) {
 
             // Estimate fraction of time step before landing
@@ -268,7 +260,6 @@ function step() {
 
             maxX = Math.max(maxX, x);
             maxY = Math.max(maxY, y);
-
             maxHeight = Math.max(maxHeight, y);
 
             points.push({ x, y });
@@ -276,7 +267,7 @@ function step() {
     }
 
     // ==================================================
-    // UPDATE CANVAS SCALE
+    // AUTOMATIC CANVAS SCALING
     // ==================================================
 
     let worldWidth = Math.max(maxX, 1);
@@ -300,31 +291,6 @@ function step() {
     }
 }
 
-
-    // ---------------- UPDATE MAXIMUMS ----------------
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-    maxHeight = Math.max(maxHeight, y);
-
-    // ---------------- AUTOMATIC SCALING ----------------
-    let worldWidth = Math.max(maxX, 1);
-    let worldHeight = Math.max(maxY, 1);
-
-    let scaleX = canvas.width / (worldWidth * 1.2);
-    let scaleY = canvas.height / (worldHeight * 1.2);
-
-    scale = Math.min(scaleX, scaleY);
-
-    // ---------------- SAVE POINT ----------------
-    points.push({ x, y });
-
-    updateEnergy(x, y);
-    updateUI(x, y);
-    draw();
-
-    animationId = requestAnimationFrame(step);
-
-
 // ---------------- ENERGY SYSTEM ----------------
 function updateEnergy(x, y) {
 
@@ -335,7 +301,7 @@ function updateEnergy(x, y) {
 
     let KE = 0.5 * mass * speedSquared;
 
-    // Potential energy
+    // Gravitational potential energy
     let PE = mass * g * y;
 
     // Total mechanical energy
@@ -345,7 +311,7 @@ function updateEnergy(x, y) {
     peValue.textContent = PE.toFixed(1);
     teValue.textContent = TE.toFixed(1);
 
-    // Calculate energy percentages
+    // Energy percentages relative to initial energy
     let kePercent = (KE / initialTotalEnergy) * 100;
     let pePercent = (PE / initialTotalEnergy) * 100;
     let tePercent = (TE / initialTotalEnergy) * 100;
