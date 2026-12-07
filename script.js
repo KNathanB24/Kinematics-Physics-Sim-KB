@@ -1,3 +1,4 @@
+
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 
@@ -6,11 +7,13 @@ const v0Slider = document.getElementById("v0");
 const angleSlider = document.getElementById("angle");
 const gSlider = document.getElementById("gSlider");
 const massSlider = document.getElementById("massSlider");
+const dragSlider = document.getElementById("dragSlider");
 
 const v0Label = document.getElementById("v0Label");
 const angleLabel = document.getElementById("angleLabel");
 const gLabel = document.getElementById("gLabel");
 const massLabel = document.getElementById("massLabel");
+const dragLabel = document.getElementById("dragLabel");
 
 const startBtn = document.getElementById("startBtn");
 const pauseBtn = document.getElementById("pauseBtn");
@@ -49,6 +52,11 @@ let g = 9.8;
 let h = 0;
 let mass = 1.0;
 
+// Air resistance parameters
+let Cd = 0.0;             // Drag coefficient
+const rho = 1.225;        // Air density (kg/m^3)
+const area = 0.01;        // Cross-sectional area (m^2)
+
 let t = 0;
 let running = false;
 let points = [];
@@ -56,9 +64,13 @@ let points = [];
 let maxHeight = 0;
 let finalRange = 0;
 
-let vx, vy, theta;
+let vx;
+let vy;
+let theta;
 
-let flightTime = 0;
+// Current velocity components
+let currentVx;
+let currentVy;
 
 let maxX = 0;
 let maxY = 0;
@@ -66,20 +78,26 @@ let scale = 1;
 
 let timeScale = 0.4;
 
+// Numerical integration time step
+const dt = 0.05 * timeScale;
+
 let initialTotalEnergy = 1;
 
 let animationId = null;
 
+// ---------------- SETUP PHYSICS ----------------
 function setupPhysics() {
     theta = angle * Math.PI / 180;
 
     vx = v0 * Math.cos(theta);
     vy = v0 * Math.sin(theta);
 
-    initialTotalEnergy =
-        0.5 * mass * (vx * vx + vy * vy) + mass * g * h;
+    currentVx = vx;
+    currentVy = vy;
 
-    flightTime = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+    initialTotalEnergy =
+        0.5 * mass * (vx * vx + vy * vy) +
+        mass * g * h;
 }
 
 // ---------------- RESET ----------------
@@ -93,13 +111,14 @@ function reset() {
     points = [];
     running = false;
 
-    maxHeight = 0;
+    maxHeight = h;
     finalRange = 0;
 
     maxX = 0;
-    maxY = 0;
+    maxY = h;
 
     setupPhysics();
+
     scale = 1;
 
     points.push({ x: 0, y: h });
@@ -113,23 +132,68 @@ function reset() {
 function step() {
     if (!running) return;
 
-    let dt = 0.05 * timeScale;
-    let nextT = t + dt;
+    // Save previous state for landing interpolation
+    let previousT = t;
+    let previousX = points[points.length - 1].x;
+    let previousY = points[points.length - 1].y;
 
-    if (nextT >= flightTime) {
-        t = flightTime;
+    let previousVx = currentVx;
+    let previousVy = currentVy;
 
-        let x = vx * t;
-        let y = 0;
+    // Calculate current speed
+    let speed = Math.sqrt(
+        currentVx * currentVx +
+        currentVy * currentVy
+    );
+
+    // Drag acceleration coefficient
+    let dragFactor = (0.5 * rho * Cd * area) / mass;
+
+    // Acceleration components
+    let ax = -dragFactor * speed * currentVx;
+    let ay = -g - dragFactor * speed * currentVy;
+
+    // Euler-Cromer integration:
+    // Update velocity first
+    currentVx += ax * dt;
+    currentVy += ay * dt;
+
+    // Then update position using new velocity
+    let x = previousX + currentVx * dt;
+    let y = previousY + currentVy * dt;
+
+    t += dt;
+
+    // ---------------- LANDING ----------------
+    if (y <= 0 && t > 0) {
+
+        // Estimate the fraction of the time step
+        // required to reach the ground
+        let fraction = previousY / (previousY - y);
+
+        fraction = Math.max(0, Math.min(1, fraction));
+
+        // Interpolate final landing state
+        t = previousT + fraction * dt;
+
+        x = previousX + fraction * (x - previousX);
+
+        currentVx =
+            previousVx + fraction * (currentVx - previousVx);
+
+        currentVy =
+            previousVy + fraction * (currentVy - previousVy);
+
+        y = 0;
 
         running = false;
+
         finalRange = x;
 
-        points.push({ x, y });
-
         maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-        maxHeight = Math.max(maxHeight, y);
+        maxHeight = Math.max(maxHeight, previousY);
+
+        points.push({ x, y });
 
         updateEnergy(x, y);
         updateUI(x, y);
@@ -138,18 +202,12 @@ function step() {
         return;
     }
 
-    t = nextT;
+    // ---------------- UPDATE MAXIMUMS ----------------
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+    maxHeight = Math.max(maxHeight, y);
 
-    let x = vx * t;
-    let y = h + vy * t - 0.5 * g * t * t;
-
-    let displayY = Math.max(0, y);
-
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-
-    if (y > maxHeight) maxHeight = y;
-
+    // ---------------- AUTOMATIC SCALING ----------------
     let worldWidth = Math.max(maxX, 1);
     let worldHeight = Math.max(maxY, 1);
 
@@ -158,10 +216,11 @@ function step() {
 
     scale = Math.min(scaleX, scaleY);
 
+    // ---------------- SAVE POINT ----------------
     points.push({ x, y });
 
     updateEnergy(x, y);
-    updateUI(x, displayY);
+    updateUI(x, y);
     draw();
 
     animationId = requestAnimationFrame(step);
@@ -169,42 +228,57 @@ function step() {
 
 // ---------------- ENERGY SYSTEM ----------------
 function updateEnergy(x, y) {
-    let vx_current = vx;
-    let vy_current = vy - g * t;
 
+    // Kinetic energy
     let speedSquared =
-        vx_current * vx_current +
-        vy_current * vy_current;
+        currentVx * currentVx +
+        currentVy * currentVy;
 
     let KE = 0.5 * mass * speedSquared;
+
+    // Potential energy
     let PE = mass * g * y;
+
+    // Total mechanical energy
     let TE = KE + PE;
 
     keValue.textContent = KE.toFixed(1);
     peValue.textContent = PE.toFixed(1);
     teValue.textContent = TE.toFixed(1);
 
+    // Calculate energy percentages
     let kePercent = (KE / initialTotalEnergy) * 100;
     let pePercent = (PE / initialTotalEnergy) * 100;
     let tePercent = (TE / initialTotalEnergy) * 100;
 
-    keBar.style.width = Math.min(100, Math.max(0, kePercent)) + "%";
-    peBar.style.width = Math.min(100, Math.max(0, pePercent)) + "%";
-    teBar.style.width = Math.min(100, Math.max(0, tePercent)) + "%";
+    keBar.style.width =
+        Math.min(100, Math.max(0, kePercent)) + "%";
+
+    peBar.style.width =
+        Math.min(100, Math.max(0, pePercent)) + "%";
+
+    teBar.style.width =
+        Math.min(100, Math.max(0, tePercent)) + "%";
 }
 
+// ---------------- UI UPDATE ----------------
 function updateUI(currentX = 0, currentY = 0) {
     timeEl.textContent = t.toFixed(2);
+
     heightEl.textContent = maxHeight.toFixed(2);
+
     rangeEl.textContent = finalRange.toFixed(2);
 
     xPosEl.textContent = currentX.toFixed(2);
-    yPosEl.textContent = Math.max(0, currentY).toFixed(2);
+
+    yPosEl.textContent =
+        Math.max(0, currentY).toFixed(2);
 
     v0Label.textContent = v0;
     angleLabel.textContent = angle;
     gLabel.textContent = g.toFixed(1);
     massLabel.textContent = mass.toFixed(1);
+    dragLabel.textContent = Cd.toFixed(2);
 }
 
 // ---------------- GRID ----------------
@@ -234,21 +308,26 @@ function drawAxes() {
     ctx.fillStyle = "black";
     ctx.font = "12px Arial";
 
-    // x-axis
+    // X-axis
     ctx.beginPath();
     ctx.moveTo(0, canvas.height);
     ctx.lineTo(canvas.width, canvas.height);
     ctx.stroke();
 
-    // y-axis
+    // Y-axis
     ctx.beginPath();
     ctx.moveTo(0, canvas.height);
     ctx.lineTo(0, 0);
     ctx.stroke();
 
-    let stepMeters = Math.max(5, Math.round((50 / scale) / 5) * 5);
+    let stepMeters =
+        Math.max(5, Math.round((50 / scale) / 5) * 5);
 
-    for (let x = stepMeters; x < canvas.width / scale; x += stepMeters) {
+    for (
+        let x = stepMeters;
+        x < canvas.width / scale;
+        x += stepMeters
+    ) {
         let px = x * scale;
 
         ctx.beginPath();
@@ -256,10 +335,18 @@ function drawAxes() {
         ctx.lineTo(px, canvas.height - 5);
         ctx.stroke();
 
-        ctx.fillText(x.toFixed(0), px - 10, canvas.height - 10);
+        ctx.fillText(
+            x.toFixed(0),
+            px - 10,
+            canvas.height - 10
+        );
     }
 
-    for (let y = stepMeters; y < canvas.height / scale; y += stepMeters) {
+    for (
+        let y = stepMeters;
+        y < canvas.height / scale;
+        y += stepMeters
+    ) {
         let py = canvas.height - y * scale;
 
         ctx.beginPath();
@@ -276,13 +363,11 @@ function drawAxes() {
 
 // ---------------- VELOCITY VECTOR ----------------
 function drawVelocityVector(x, y) {
-    let vx_current = vx;
-    let vy_current = vy - g * t;
 
     let arrowScale = 0.5;
 
-    let dx = vx_current * arrowScale;
-    let dy = vy_current * arrowScale;
+    let dx = currentVx * arrowScale;
+    let dy = currentVy * arrowScale;
 
     let startX = x * scale;
     let startY = canvas.height - y * scale;
@@ -298,19 +383,25 @@ function drawVelocityVector(x, y) {
     ctx.lineTo(endX, endY);
     ctx.stroke();
 
-    let arrowAngle = Math.atan2(endY - startY, endX - startX);
+    let arrowAngle =
+        Math.atan2(endY - startY, endX - startX);
 
     ctx.beginPath();
+
     ctx.moveTo(endX, endY);
+
     ctx.lineTo(
         endX - 8 * Math.cos(arrowAngle - 0.3),
         endY - 8 * Math.sin(arrowAngle - 0.3)
     );
+
     ctx.lineTo(
         endX - 8 * Math.cos(arrowAngle + 0.3),
         endY - 8 * Math.sin(arrowAngle + 0.3)
     );
+
     ctx.closePath();
+
     ctx.fillStyle = "green";
     ctx.fill();
 }
@@ -322,30 +413,36 @@ function draw() {
     drawGrid();
     drawAxes();
 
-    // trajectory
+    // Trajectory
     ctx.strokeStyle = "blue";
     ctx.lineWidth = 2;
 
     ctx.beginPath();
 
     for (let i = 0; i < points.length; i++) {
+
         let px = points[i].x * scale;
         let py = canvas.height - points[i].y * scale;
 
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        if (i === 0) {
+            ctx.moveTo(px, py);
+        } else {
+            ctx.lineTo(px, py);
+        }
     }
 
     ctx.stroke();
 
-    // projectile marker
+    // Projectile marker
     if (points.length > 0) {
+
         let last = points[points.length - 1];
 
         let px = last.x * scale;
         let py = canvas.height - last.y * scale;
 
         ctx.fillStyle = "red";
+
         ctx.beginPath();
         ctx.arc(px, py, 6, 0, Math.PI * 2);
         ctx.fill();
@@ -375,12 +472,20 @@ massSlider.addEventListener("input", () => {
     reset();
 });
 
+// Air resistance slider
+dragSlider.addEventListener("input", () => {
+    Cd = Number(dragSlider.value);
+    reset();
+});
+
+// Gravity presets
 window.setGravityPreset = function(value) {
     g = Number(value);
     gSlider.value = value;
     reset();
 };
 
+// Start
 startBtn.onclick = () => {
     if (!running) {
         running = true;
@@ -388,14 +493,17 @@ startBtn.onclick = () => {
     }
 };
 
+// Pause
 pauseBtn.onclick = () => {
     running = false;
+
     if (animationId !== null) {
         cancelAnimationFrame(animationId);
         animationId = null;
     }
 };
 
+// Reset
 resetBtn.onclick = () => {
     reset();
 };
