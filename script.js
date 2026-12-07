@@ -56,6 +56,7 @@ let mass = 1.0;
 let Cd = 0.0;             // Drag coefficient
 const rho = 1.225;        // Air density (kg/m^3)
 const area = 0.01;        // Cross-sectional area (m^2)
+let flightTime = 0;
 
 let t = 0;
 let running = false;
@@ -98,6 +99,9 @@ function setupPhysics() {
     initialTotalEnergy =
         0.5 * mass * (vx * vx + vy * vy) +
         mass * g * h;
+        // Exact flight time for zero-drag projectile motion
+        flightTime =
+            (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
 }
 
 // ---------------- RESET ----------------
@@ -129,78 +133,173 @@ function reset() {
 }
 
 // ---------------- LOOP ----------------
+
 function step() {
     if (!running) return;
 
-    // Save previous state for landing interpolation
-    let previousT = t;
-    let previousX = points[points.length - 1].x;
-    let previousY = points[points.length - 1].y;
+    // Time step
+    let dt = 0.05 * timeScale;
 
-    let previousVx = currentVx;
-    let previousVy = currentVy;
+    let x;
+    let y;
 
-    // Calculate current speed
-    let speed = Math.sqrt(
-        currentVx * currentVx +
-        currentVy * currentVy
-    );
+    // ==================================================
+    // CASE 1: NO AIR RESISTANCE
+    // Use exact analytical equations
+    // ==================================================
 
-    // Drag acceleration coefficient
-    let dragFactor = (0.5 * rho * Cd * area) / mass;
+    if (Cd === 0) {
 
-    // Acceleration components
-    let ax = -dragFactor * speed * currentVx;
-    let ay = -g - dragFactor * speed * currentVy;
+        let nextT = t + dt;
 
-    // Euler-Cromer integration:
-    // Update velocity first
-    currentVx += ax * dt;
-    currentVy += ay * dt;
+        // Check whether the projectile reaches the ground
+        if (nextT >= flightTime) {
+            t = flightTime;
 
-    // Then update position using new velocity
-    let x = previousX + currentVx * dt;
-    let y = previousY + currentVy * dt;
+            x = vx * t;
+            y = 0;
 
-    t += dt;
+            currentVx = vx;
+            currentVy = vy - g * t;
 
-    // ---------------- LANDING ----------------
-    if (y <= 0 && t > 0) {
+            running = false;
 
-        // Estimate the fraction of the time step
-        // required to reach the ground
-        let fraction = previousY / (previousY - y);
+            finalRange = x;
 
-        fraction = Math.max(0, Math.min(1, fraction));
+            // Exact maximum height
+            maxHeight = h + (vy * vy) / (2 * g);
 
-        // Interpolate final landing state
-        t = previousT + fraction * dt;
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, maxHeight);
 
-        x = previousX + fraction * (x - previousX);
+            points.push({ x, y });
 
-        currentVx =
-            previousVx + fraction * (currentVx - previousVx);
+        } else {
+            t = nextT;
 
-        currentVy =
-            previousVy + fraction * (currentVy - previousVy);
+            // Analytical position equations
+            x = vx * t;
+            y = h + vy * t - 0.5 * g * t * t;
 
-        y = 0;
+            // Analytical velocity equations
+            currentVx = vx;
+            currentVy = vy - g * t;
 
-        running = false;
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
 
-        finalRange = x;
+            maxHeight = Math.max(maxHeight, y);
 
-        maxX = Math.max(maxX, x);
-        maxHeight = Math.max(maxHeight, previousY);
+            points.push({ x, y });
+        }
 
-        points.push({ x, y });
-
-        updateEnergy(x, y);
-        updateUI(x, y);
-        draw();
-
-        return;
     }
+
+    // ==================================================
+    // CASE 2: AIR RESISTANCE PRESENT
+    // Use Euler-Cromer numerical integration
+    // ==================================================
+
+    else {
+
+        let previousT = t;
+        let previousX = points[points.length - 1].x;
+        let previousY = points[points.length - 1].y;
+
+        let previousVx = currentVx;
+        let previousVy = currentVy;
+
+        // Calculate instantaneous speed
+        let speed = Math.sqrt(
+            currentVx * currentVx +
+            currentVy * currentVy
+        );
+
+        // Drag acceleration coefficient
+        let dragFactor =
+            (0.5 * rho * Cd * area) / mass;
+
+        // Acceleration from drag and gravity
+        let ax = -dragFactor * speed * currentVx;
+
+        let ay = -g - dragFactor * speed * currentVy;
+
+        // Euler-Cromer: update velocity first
+        currentVx += ax * dt;
+        currentVy += ay * dt;
+
+        // Then update position
+        x = previousX + currentVx * dt;
+        y = previousY + currentVy * dt;
+
+        t += dt;
+
+        // Check whether projectile hits the ground
+        if (y <= 0 && t > 0) {
+
+            // Estimate fraction of time step before landing
+            let fraction =
+                previousY / (previousY - y);
+
+            fraction = Math.max(0, Math.min(1, fraction));
+
+            // Interpolate landing time and position
+            t = previousT + fraction * dt;
+
+            x = previousX + fraction * (x - previousX);
+
+            currentVx =
+                previousVx + fraction * (currentVx - previousVx);
+
+            currentVy =
+                previousVy + fraction * (currentVy - previousVy);
+
+            y = 0;
+
+            running = false;
+
+            finalRange = x;
+
+            maxX = Math.max(maxX, x);
+
+            points.push({ x, y });
+
+        } else {
+
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+
+            maxHeight = Math.max(maxHeight, y);
+
+            points.push({ x, y });
+        }
+    }
+
+    // ==================================================
+    // UPDATE CANVAS SCALE
+    // ==================================================
+
+    let worldWidth = Math.max(maxX, 1);
+    let worldHeight = Math.max(maxY, 1);
+
+    let scaleX = canvas.width / (worldWidth * 1.2);
+    let scaleY = canvas.height / (worldHeight * 1.2);
+
+    scale = Math.min(scaleX, scaleY);
+
+    // ==================================================
+    // UPDATE UI
+    // ==================================================
+
+    updateEnergy(x, y);
+    updateUI(x, y);
+    draw();
+
+    if (running) {
+        animationId = requestAnimationFrame(step);
+    }
+}
+
 
     // ---------------- UPDATE MAXIMUMS ----------------
     maxX = Math.max(maxX, x);
@@ -224,7 +323,7 @@ function step() {
     draw();
 
     animationId = requestAnimationFrame(step);
-}
+
 
 // ---------------- ENERGY SYSTEM ----------------
 function updateEnergy(x, y) {
