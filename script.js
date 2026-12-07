@@ -126,7 +126,7 @@ function reset() {
 
     points.push({ x: 0, y: h });
 
-    updateEnergy(0, h);
+    updateEnergy(h);
     draw();
     updateUI(0, h);
 }
@@ -282,7 +282,7 @@ function step() {
     // UPDATE UI
     // ==================================================
 
-    updateEnergy(x, y);
+    updateEnergy(y);
     updateUI(x, y);
     draw();
 
@@ -292,7 +292,7 @@ function step() {
 }
 
 // ---------------- ENERGY SYSTEM ----------------
-function updateEnergy(x, y) {
+function updateEnergy(y) {
 
     // Kinetic energy
     let speedSquared =
