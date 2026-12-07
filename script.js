@@ -30,10 +30,12 @@ const yPosEl = document.getElementById("yPos");
 const keValue = document.getElementById("keValue");
 const peValue = document.getElementById("peValue");
 const teValue = document.getElementById("teValue");
+const dissipatedValue = document.getElementById("dissipatedValue");
 
 const keBar = document.getElementById("keBar");
 const peBar = document.getElementById("peBar");
 const teBar = document.getElementById("teBar");
+const dissipatedBar = document.getElementById("dissipatedBar");
 
 // ---------------- INSTRUCTIONS TOGGLE ----------------
 const instructions = document.getElementById("instructions");
@@ -307,15 +309,22 @@ function updateEnergy(y) {
     // Total mechanical energy
     let TE = KE + PE;
 
+    // Energy transferred to the surroundings
+    let dissipatedEnergy = Math.max(0, initialTotalEnergy - TE);
+
+    // Update displayed energy values
     keValue.textContent = KE.toFixed(1);
     peValue.textContent = PE.toFixed(1);
     teValue.textContent = TE.toFixed(1);
+    dissipatedValue.textContent = dissipatedEnergy.toFixed(1);
 
     // Energy percentages relative to initial energy
     let kePercent = (KE / initialTotalEnergy) * 100;
     let pePercent = (PE / initialTotalEnergy) * 100;
     let tePercent = (TE / initialTotalEnergy) * 100;
+    let dissipatedPercent = (dissipatedEnergy / initialTotalEnergy) * 100;
 
+    // Update energy bars
     keBar.style.width =
         Math.min(100, Math.max(0, kePercent)) + "%";
 
@@ -324,6 +333,9 @@ function updateEnergy(y) {
 
     teBar.style.width =
         Math.min(100, Math.max(0, tePercent)) + "%";
+
+    dissipatedBar.style.width =
+        Math.min(100, Math.max(0, dissipatedPercent)) + "%";
 }
 
 // ---------------- UI UPDATE ----------------
